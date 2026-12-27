@@ -34,6 +34,7 @@ final readonly class CandidateMetrics
         public ?bool $remoteOnBattery = null,
         public ?int $remoteBatteryPercent = null,
         public Provenance $provenance = Provenance::Untested,
+        public ?string $hostDomain = null,
     ) {
     }
 

@@ -10,6 +10,7 @@ use Valgorithms\Rigmesh\Protocol\Dto\NodeCapabilityProfile;
 use Valgorithms\Rigmesh\Protocol\Dto\WorkloadSpec;
 use Valgorithms\Rigmesh\Protocol\Enum\CapabilityScope;
 use Valgorithms\Rigmesh\Protocol\Enum\Provenance;
+use Valgorithms\Rigmesh\Protocol\HostDomain;
 
 /**
  * Pure-math planner selecting local execution or delegating to ranked capable remote peers
@@ -34,6 +35,7 @@ final class CapabilityDelegationPlanner
         bool $localFailedAtRuntime = false,
         CapabilityScope $requiredScope = CapabilityScope::Compute,
         bool $preferHigherCapabilityScore = false,
+        bool $preferDistinctHostDomain = true,
     ): DelegationPlan {
         $req = $spec->capabilityRequirement ?? new CapabilityRequirement();
         $localEval = $this->matcher->evaluate($localProfile, $req, $requiredScope);
@@ -45,7 +47,9 @@ final class CapabilityDelegationPlanner
 
         $peerEvals = [];
         $capableRemotes = [];
+        $sameHostByPeerId = [];
         foreach ($remoteProfiles as $remote) {
+            $sameHostByPeerId[$remote->peerId] = HostDomain::same($localProfile->hostDomain, $remote->hostDomain);
             if (isset($excludedSet[$remote->peerId])) {
                 $peerEvals[] = new CapabilityMatchResult(
                     peerId: $remote->peerId,
@@ -65,7 +69,7 @@ final class CapabilityDelegationPlanner
             }
         }
 
-        usort($capableRemotes, static function (CapabilityMatchResult $a, CapabilityMatchResult $b): int {
+        usort($capableRemotes, static function (CapabilityMatchResult $a, CapabilityMatchResult $b) use ($preferDistinctHostDomain, $localProfile, $sameHostByPeerId): int {
             $scoreCmp = $b->preferenceScore <=> $a->preferenceScore;
             if ($scoreCmp !== 0) {
                 return $scoreCmp;
@@ -74,6 +78,14 @@ final class CapabilityDelegationPlanner
             $provCmp = self::provenanceRank($b->provenance) <=> self::provenanceRank($a->provenance);
             if ($provCmp !== 0) {
                 return $provCmp;
+            }
+
+            if ($preferDistinctHostDomain && HostDomain::normalize($localProfile->hostDomain) !== null) {
+                $sameA = ($sameHostByPeerId[$a->peerId] ?? false) ? 1 : 0;
+                $sameB = ($sameHostByPeerId[$b->peerId] ?? false) ? 1 : 0;
+                if ($sameA !== $sameB) {
+                    return $sameA <=> $sameB;
+                }
             }
 
             $rttCmp = ($a->estimatedRttMs ?? INF) <=> ($b->estimatedRttMs ?? INF);

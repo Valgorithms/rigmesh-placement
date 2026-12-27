@@ -8,6 +8,7 @@ use Valgorithms\Rigmesh\Protocol\Dto\PlacementVerdict;
 use Valgorithms\Rigmesh\Protocol\Dto\WorkloadSpec;
 use Valgorithms\Rigmesh\Protocol\Enum\Provenance;
 use Valgorithms\Rigmesh\Protocol\Enum\VerdictKind;
+use Valgorithms\Rigmesh\Protocol\HostDomain;
 
 /**
  * Pure-math, zero-I/O placement decision engine comparing a candidate target against a local baseline.
@@ -33,6 +34,7 @@ final class PlacementEngine
         $hostCpuDelta = ($localBaseline->hostCpuPercent !== null && $candidate->hostCpuPercent !== null)
             ? round($candidate->hostCpuPercent - $localBaseline->hostCpuPercent, 2)
             : null;
+        $sameHostDomain = HostDomain::same($localBaseline->hostDomain, $candidate->hostDomain);
 
         $measurements = [
             'local_p50_ms' => round($localP50, 2),
@@ -48,6 +50,7 @@ final class PlacementEngine
             'cold_start_ms' => round($candidate->coldStartMs, 2),
             'host_gpu_delta' => $hostGpuDelta,
             'host_cpu_delta' => $hostCpuDelta,
+            'same_host_domain' => $sameHostDomain,
             'sample_count' => $candidate->sampleCount,
         ];
 
@@ -139,6 +142,17 @@ final class PlacementEngine
         // 2. Host contention relief while staying within SLO
         $gpuContended = ($candidate->localContentionGpuPercent ?? $localBaseline->localContentionGpuPercent ?? 0.0) >= $this->policy->contentionGpuThreshold;
         $cpuContended = ($candidate->localContentionCpuPercent ?? $localBaseline->localContentionCpuPercent ?? 0.0) >= $this->policy->contentionCpuThreshold;
+
+        if (($gpuContended || $cpuContended) && $sameHostDomain && !$this->policy->allowSameHostContentionRelief) {
+            return new PlacementVerdict(
+                verdict: VerdictKind::DoesNotBenefit,
+                reason: 'Candidate shares physical host_domain with the local node and cannot relieve physical host contention.',
+                targetDeviceId: $candidate->targetDeviceId,
+                targetPeerId: $candidate->targetPeerId,
+                measurements: $measurements,
+                provenance: $candidate->provenance,
+            );
+        }
 
         if ($gpuContended) {
             if ($localBaseline->hostGpuPercent === null || $candidate->hostGpuPercent === null) {
