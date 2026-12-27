@@ -13,6 +13,7 @@ final readonly class PlacementPolicy
         public float $contentionCpuThreshold = 85.0,
         public float $minContentionReliefRatio = 0.25,
         public bool $overrideStayLocalOnUnknown = false,
+        public bool $allowSameHostContentionRelief = false,
     ) {
     }
 }

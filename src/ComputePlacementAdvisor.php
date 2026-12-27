@@ -8,6 +8,7 @@ use Valgorithms\Rigmesh\Protocol\Dto\PlacementVerdict;
 use Valgorithms\Rigmesh\Protocol\Dto\WorkloadSpec;
 use Valgorithms\Rigmesh\Protocol\Enum\Provenance;
 use Valgorithms\Rigmesh\Protocol\Enum\VerdictKind;
+use Valgorithms\Rigmesh\Protocol\HostDomain;
 
 /**
  * Pure zero-I/O advisor deciding whether remote OpenCL/CUDA/HIP compute offload
@@ -67,6 +68,7 @@ final class ComputePlacementAdvisor
             $fahState->isContending
             || ($fahState->foldingActive && ($fahState->gpuUtilizationPct ?? 0.0) >= $this->policy->contentionGpuThreshold)
         );
+        $sameHostDomain = HostDomain::same($localCpuOrIgpu->hostDomain, $remoteCompute->hostDomain);
 
         $effectiveLocal = $localCpuOrIgpu;
         $effectiveRemote = new CandidateMetrics(
@@ -86,7 +88,7 @@ final class ComputePlacementAdvisor
             jitterMs: $remoteCompute->jitterMs,
             missRate: $remoteCompute->missRate,
             hostCpuPercent: $remoteCompute->hostCpuPercent,
-            hostGpuPercent: $remoteCompute->hostGpuPercent ?? ($fahContended && $isRemote ? 0.0 : null),
+            hostGpuPercent: $remoteCompute->hostGpuPercent ?? ($fahContended && $isRemote && !$sameHostDomain ? 0.0 : null),
             localContentionGpuPercent: $fahContended
                 ? max(
                     $remoteCompute->localContentionGpuPercent ?? 0.0,
@@ -99,6 +101,7 @@ final class ComputePlacementAdvisor
             remoteOnBattery: $remoteCompute->remoteOnBattery,
             remoteBatteryPercent: $remoteCompute->remoteBatteryPercent,
             provenance: $remoteCompute->provenance,
+            hostDomain: $remoteCompute->hostDomain,
         );
 
         if ($fahContended && $effectiveLocal->hostGpuPercent === null) {
@@ -129,6 +132,7 @@ final class ComputePlacementAdvisor
                 remoteOnBattery: $localCpuOrIgpu->remoteOnBattery,
                 remoteBatteryPercent: $localCpuOrIgpu->remoteBatteryPercent,
                 provenance: $localCpuOrIgpu->provenance,
+                hostDomain: $localCpuOrIgpu->hostDomain,
             );
         }
 
@@ -143,6 +147,7 @@ final class ComputePlacementAdvisor
             'transport_overhead_ms' => round($transportOverheadMs, 2),
             'effective_wire_rtt_p95_ms' => round($effectiveWireRttP95, 2),
             'fah_contending' => $fahContended,
+            'same_host_domain' => $sameHostDomain,
         ]);
 
         if (
